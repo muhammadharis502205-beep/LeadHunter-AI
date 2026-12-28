@@ -1,0 +1,5 @@
+[
+ {"company_name": "[DEMO] Bright Smile Dental", "website_url": "https://brightsmile.example.com", "email": "info@brightsmile.example.com", "summary": "Demo data: family dental clinic with no online booking."},
+ {"company_name": "[DEMO] Metro Fitness", "website_url": "https://metrofit.example.com", "email": "hello@metrofit.example.com", "summary": "Demo data: local gym that takes signups by phone only."},
+ {"company_name": "[DEMO] City Law Associates", "website_url": "https://citylaw.example.com", "email": null, "summary": "Demo data: small law firm with an outdated website."}
+]
