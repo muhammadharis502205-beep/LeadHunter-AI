@@ -5,11 +5,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
-from .models import Lead, LeadStatus, OutreachDraft, now
+from .models import EmailDraft, Lead, LeadStatus, OutreachDraft, now
 
 ROOT = Path(__file__).resolve().parent.parent
 LEAD_COLS = list(Lead.model_fields)
 DRAFT_COLS = list(OutreachDraft.model_fields)
+EMAIL_COLS = list(EmailDraft.model_fields)
 
 
 def safe_cell(value):
@@ -25,6 +26,8 @@ class LeadRepository:
         with self._db() as db:
             db.execute(f"CREATE TABLE IF NOT EXISTS leads ({','.join(LEAD_COLS)}, PRIMARY KEY(id))")
             db.execute(f"CREATE TABLE IF NOT EXISTS drafts ({','.join(DRAFT_COLS)}, "
+                       "PRIMARY KEY(lead_id))")
+            db.execute(f"CREATE TABLE IF NOT EXISTS email_drafts ({','.join(EMAIL_COLS)}, "
                        "PRIMARY KEY(lead_id))")
 
     @contextmanager
@@ -57,6 +60,21 @@ class LeadRepository:
         with self._db() as db:
             row = db.execute("SELECT * FROM drafts WHERE lead_id=?", (lead_id,)).fetchone()
         return OutreachDraft(**dict(row)) if row else None
+
+    def save_email_draft(self, draft: EmailDraft) -> bool:
+        with self._db() as db:
+            self._upsert(db, "email_drafts", draft)
+        return True
+
+    def get_email_draft(self, lead_id: str) -> Optional[EmailDraft]:
+        with self._db() as db:
+            row = db.execute("SELECT * FROM email_drafts WHERE lead_id=?", (lead_id,)).fetchone()
+        return EmailDraft(**dict(row)) if row else None
+
+    def list_email_drafts(self) -> list[EmailDraft]:
+        with self._db() as db:
+            rows = db.execute("SELECT * FROM email_drafts ORDER BY updated_at DESC").fetchall()
+        return [EmailDraft(**dict(r)) for r in rows]
 
     def update_status(self, lead_id: str, status: LeadStatus,
                       edited_draft: Optional[OutreachDraft] = None) -> bool:

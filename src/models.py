@@ -50,6 +50,16 @@ class OutreachDraft(BaseModel):
     updated_at: datetime = Field(default_factory=now)
 
 
+class EmailDraft(BaseModel):
+    """An email the user saved to the draft list (one per lead)."""
+    lead_id: str
+    company_name: str
+    to_email: str
+    subject: str
+    body: str
+    updated_at: datetime = Field(default_factory=now)
+
+
 class PipelineState(BaseModel):
     """LangGraph state. Fields with operator.add are appended, not replaced."""
     query: SearchQuery

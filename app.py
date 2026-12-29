@@ -1,14 +1,17 @@
 """Gradio UI: run pipeline, review drafts (human-in-the-loop), export CSV."""
+import html
 import os
 import tempfile
+from urllib.parse import urlencode
 
 import gradio as gr
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from src.models import LeadStatus, SearchQuery  # noqa: E402
+from src.models import EmailDraft, LeadStatus, SearchQuery  # noqa: E402
 from src.repository import LeadRepository  # noqa: E402
+from src.scraper import LeadScraperService  # noqa: E402
 from src.workflow import build_graph  # noqa: E402
 
 repo = LeadRepository()
@@ -68,6 +71,59 @@ def decide(status, lead_id, subject, body, dm):
     return pending(), table(), "", "", ""
 
 
+DRAFT_HEADERS = ["Gmail", "Company", "To", "Subject", "Body", "Updated (UTC)"]
+OPT_OUT = "\n\nIf you'd rather not hear from us, just reply STOP."
+
+
+def approved():
+    drafted = {d.lead_id for d in repo.list_email_drafts()}
+    choices = [(l.company_name, l.id) for l in repo.get_leads_by_status(LeadStatus.APPROVED)
+               if l.id not in drafted]
+    return gr.update(choices=choices, value=None)
+
+
+def draft_list():
+    rows = [[gmail_link(d.to_email, d.subject, d.body), d.company_name, d.to_email, d.subject, d.body, f"{d.updated_at:%Y-%m-%d %H:%M}"]
+            for d in repo.list_email_drafts()]
+    return gr.update(value=rows or [[""] * len(DRAFT_HEADERS)])
+
+
+def load_email(lead_id):
+    """Saved email draft first, otherwise the approved AI draft."""
+    if not lead_id:
+        return "", "", ""
+    saved = repo.get_email_draft(lead_id)
+    if saved:
+        return saved.to_email, saved.subject, saved.body
+    lead = next((l for l in repo.get_leads_by_status(LeadStatus.APPROVED) if l.id == lead_id), None)
+    ai = repo.get_draft(lead_id)
+    return ((lead.email if lead else "") or "", ai.subject if ai else "",
+            ai.body + OPT_OUT if ai else "")
+
+
+def gmail_link(to, subject, body):
+    if not (to or subject or body):
+        return ""
+    query = urlencode({"view": "cm", "fs": 1, "to": to.strip(), "su": subject, "body": body})
+    url = html.escape(f"https://mail.google.com/mail/?{query}")
+    return f'<a href="{url}" target="_blank" rel="noopener"><b>Open in Gmail ↗</b></a>'
+
+
+def save_email(lead_id, to, subject, body):
+    lead = next((l for l in repo.get_leads_by_status(LeadStatus.APPROVED) if l.id == lead_id), None)
+    if not lead:
+        raise gr.Error("Select an approved business first.")
+    to = to.strip()
+    if not LeadScraperService().validate_email(to):
+        raise gr.Error("Enter a valid recipient email.")
+    if not subject.strip() or not body.strip():
+        raise gr.Error("Subject and body cannot be empty.")
+    repo.save_email_draft(EmailDraft(lead_id=lead.id, company_name=lead.company_name,
+                                     to_email=to, subject=subject.strip(), body=body))
+    gr.Info("Saved to draft list")
+    return draft_list(), approved()
+
+
 with gr.Blocks(title="LeadHunter AI") as demo:
     gr.Markdown("# LeadHunter AI")
     with gr.Tab("Search"):
@@ -94,6 +150,26 @@ with gr.Blocks(title="LeadHunter AI") as demo:
         with gr.Row():
             approve = gr.Button("Approve", variant="primary")
             reject = gr.Button("Reject", variant="stop")
+
+    with gr.Tab("Draft Email") as email_tab:
+        business = gr.Dropdown(label="Approved business", choices=[])
+        to_box = gr.Textbox(label="To (email)")
+        subject_box = gr.Textbox(label="Subject")
+        body_box = gr.Textbox(label="Body", lines=10)
+        save_btn = gr.Button("Draft an Email", variant="primary")
+        gmail = gr.HTML()
+        gr.Markdown("### Draft list")
+        drafts_table = gr.Dataframe(headers=DRAFT_HEADERS, datatype=["html"] + ["str"] * 5,
+                                    column_widths=[150, 200, 220, 250, 400, 150],
+                                    interactive=False, wrap=True)
+
+    email_fields = [to_box, subject_box, body_box]
+    email_tab.select(approved, None, business)
+    email_tab.select(draft_list, None, drafts_table)
+    business.input(load_email, business, email_fields)
+    for box in email_fields:
+        box.change(gmail_link, email_fields, gmail)
+    save_btn.click(save_email, [business, *email_fields], [drafts_table, business])
 
     go.click(run, [niche, location, limit, offer, tone], [log_box, leads_table, picker],
              concurrency_limit=1)
