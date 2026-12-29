@@ -54,7 +54,7 @@ If no live results are available, clearly marked `[DEMO]` sample leads are used.
 ### Installation
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/leadhunter-ai.git
+git clone https://github.com/muhammadharis502205-beep/LeadHunter-AI.git
 cd leadhunter-ai
 python -m venv .venv
 ```
